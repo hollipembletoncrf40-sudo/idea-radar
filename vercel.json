@@ -3,7 +3,9 @@
   "outputDirectory": "dist",
   "framework": "vite",
   "rewrites": [
-    { "source": "/api/papers", "destination": "/api/papers" },
+    { "source": "/api/ideas", "destination": "/api/ideas" },
+    { "source": "/api/signals", "destination": "/api/signals" },
+    { "source": "/api/refresh", "destination": "/api/refresh" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
