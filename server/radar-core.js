@@ -7,12 +7,18 @@ const CACHE_TTL = 1000 * 60 * 60 * 6;
 
 loadLocalEnv();
 
-const cache = {
-  ideas: null,
-  signals: null,
-  updatedAt: 0,
-  mode: 'demo',
-};
+const cacheStore = new Map();
+
+function emptyCacheEntry(topic = '') {
+  return {
+    topic,
+    ideas: null,
+    signals: null,
+    updatedAt: 0,
+    mode: 'demo',
+    error: '',
+  };
+}
 
 const SOURCE_META = {
   producthunt: { label: 'Product Hunt', short: 'PH', color: '#ff5a1f' },
@@ -60,15 +66,15 @@ function loadLocalEnv() {
   }
 }
 
-function signal(source, title, summary, heat, tags = []) {
+function signal(source, title, summary, heat, tags = [], url = '#') {
   return {
-    id: `${source}-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 42)}`,
+    id: `${source}-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 42) || Math.random().toString(36).slice(2)}`,
     source,
     title,
     summary,
     heat,
     tags,
-    url: '#',
+    url,
     capturedAt: new Date(Date.now() - Math.random() * 1000 * 60 * 90).toISOString(),
   };
 }
@@ -125,7 +131,50 @@ function scoreIdea(raw, rank) {
   return Math.max(55, Math.min(98, Math.round(heat * 0.45 + pain + monetization + copyable - difficultyPenalty - rank * 1.2)));
 }
 
-async function fetchProductHuntSignals() {
+function normalizeTopic(topic = '') {
+  return String(topic || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+}
+
+function expandTopic(topic = '') {
+  const clean = normalizeTopic(topic);
+  const lower = clean.toLowerCase();
+  const dictionary = {
+    '马桶': 'toilet bathroom restroom smart toilet bidet plumbing',
+    '厕所': 'toilet bathroom restroom',
+    '卫浴': 'bathroom smart home plumbing',
+    '宠物': 'pet dog cat',
+    '教育': 'education learning tutor',
+    '健身': 'fitness workout gym',
+    '餐饮': 'restaurant food delivery',
+    '简历': 'resume hiring job search',
+    '发票': 'invoice billing receipt',
+    '会议': 'meeting notes transcript',
+    '浏览器': 'browser chrome extension',
+  };
+  const mapped = Object.entries(dictionary).find(([key]) => clean.includes(key))?.[1];
+  return mapped || lower || clean;
+}
+
+
+function topicTokens(topic = '') {
+  return expandTopic(topic).toLowerCase().split(/[^a-z0-9]+/).filter((token) => token.length >= 4 && !['with', 'from', 'this', 'that', 'smart'].includes(token));
+}
+
+function isTopicRelevant(item, topic = '') {
+  const tokens = topicTokens(topic);
+  if (!tokens.length) return true;
+  const haystack = `${item.title} ${item.summary} ${(item.tags || []).join(' ')}`.toLowerCase();
+  return tokens.some((token) => haystack.includes(token));
+}
+
+function isTopicTitleRelevant(item, topic = '') {
+  const tokens = topicTokens(topic);
+  if (!tokens.length) return true;
+  const haystack = `${item.title} ${(item.tags || []).join(' ')}`.toLowerCase();
+  return tokens.some((token) => haystack.includes(token));
+}
+
+async function fetchProductHuntSignals(topic = '') {
   const token = process.env.PRODUCTHUNT_TOKEN;
   if (!token) return [];
   const query = `query { posts(first: 20, order: VOTES) { edges { node { name tagline votesCount url topics { edges { node { name } } } } } } }`;
@@ -136,16 +185,34 @@ async function fetchProductHuntSignals() {
   });
   if (!res.ok) throw new Error(`Product Hunt API ${res.status}`);
   const json = await res.json();
-  return (json.data?.posts?.edges || []).map(({ node }) => signal(
-    'producthunt',
-    node.name,
-    node.tagline,
-    Math.min(100, 50 + Number(node.votesCount || 0) / 8),
-    (node.topics?.edges || []).map((x) => x.node?.name).filter(Boolean),
-  ));
+  const needle = expandTopic(topic);
+  return (json.data?.posts?.edges || [])
+    .map(({ node }) => signal(
+      'producthunt',
+      node.name,
+      node.tagline,
+      Math.min(100, 50 + Number(node.votesCount || 0) / 8),
+      (node.topics?.edges || []).map((x) => x.node?.name).filter(Boolean),
+      node.url,
+    ))
+    .filter((item) => !topic || `${item.title} ${item.summary} ${item.tags.join(' ')}`.toLowerCase().includes(needle.split(' ')[0]));
 }
 
-async function fetchHackerNewsSignals() {
+async function fetchHackerNewsSignals(topic = '') {
+  if (topic) {
+    const q = encodeURIComponent(expandTopic(topic));
+    const res = await fetch(`https://hn.algolia.com/api/v1/search_by_date?query=${q}&tags=story&hitsPerPage=20`);
+    if (!res.ok) throw new Error(`HN search ${res.status}`);
+    const json = await res.json();
+    return (json.hits || []).filter((item) => item.title).slice(0, 16).map((item) => signal(
+      'hackernews',
+      item.title,
+      item.story_text || item.url || `HN discussion matched ${topic}.`,
+      Math.min(100, 55 + Number(item.points || 0) / 10),
+      ['HN Search', topic],
+      item.url || `https://news.ycombinator.com/item?id=${item.objectID}`,
+    ));
+  }
   const idsRes = await fetch('https://hacker-news.firebaseio.com/v0/topstories.json');
   if (!idsRes.ok) throw new Error(`HN topstories ${idsRes.status}`);
   const ids = (await idsRes.json()).slice(0, 35);
@@ -156,22 +223,27 @@ async function fetchHackerNewsSignals() {
   return items
     .filter((item) => item?.title && /show hn|ask hn|ai|tool|startup|developer|browser|data|workflow|automation|saas/i.test(item.title))
     .slice(0, 16)
-    .map((item) => signal('hackernews', item.title, item.text || item.url || 'Hacker News high-signal discussion.', Math.min(100, 45 + Number(item.score || 0) / 12), ['HN']));
+    .map((item) => signal('hackernews', item.title, item.text || item.url || 'Hacker News high-signal discussion.', Math.min(100, 45 + Number(item.score || 0) / 12), ['HN'], item.url || `https://news.ycombinator.com/item?id=${item.id}`));
 }
 
-async function fetchRedditSignals() {
-  const subreddits = ['SaaS', 'indiehackers', 'Entrepreneur', 'SideProject'];
+async function fetchRedditSignals(topic = '') {
+  const subreddits = ['SaaS', 'indiehackers', 'Entrepreneur', 'SideProject', 'HomeImprovement', 'BuyItForLife'];
   const all = [];
   for (const sub of subreddits) {
-    const res = await fetch(`https://www.reddit.com/r/${sub}/hot.json?limit=12`, { headers: { 'User-Agent': 'idea-radar/0.1' } });
+    const endpoint = topic
+      ? `https://www.reddit.com/r/${sub}/search.json?q=${encodeURIComponent(expandTopic(topic))}&restrict_sr=1&sort=new&limit=10`
+      : `https://www.reddit.com/r/${sub}/hot.json?limit=12`;
+    const res = await fetch(endpoint, { headers: { 'User-Agent': 'idea-radar/0.1' } });
     if (!res.ok) continue;
     const json = await res.json();
-    all.push(...(json.data?.children || []).map(({ data }) => signal('reddit', data.title, data.selftext || data.url || `r/${sub} discussion`, Math.min(100, 45 + Number(data.score || 0) / 20), [sub])));
+    all.push(...(json.data?.children || []).map(({ data }) => signal('reddit', data.title, data.selftext || data.url || `r/${sub} discussion`, Math.min(100, 45 + Number(data.score || 0) / 20), [sub], `https://reddit.com${data.permalink || ''}`)));
   }
+  if (topic) return all.slice(0, 24);
   return all.filter((x) => /ai|tool|problem|pain|customer|startup|saas|manual|workflow|idea|build/i.test(`${x.title} ${x.summary}`)).slice(0, 18);
 }
 
-function buildFallbackIdeas(signals) {
+function buildFallbackIdeas(signals, topic = '') {
+  if (topic) return buildTopicFallbackIdeas(topic, signals);
   if (!signals.length) return DEMO_IDEAS;
   const templates = signals.slice(0, 10).map((s, index) => {
     const rank = index + 1;
@@ -195,6 +267,44 @@ function buildFallbackIdeas(signals) {
   return templates;
 }
 
+
+function buildTopicFallbackIdeas(topic, signals = []) {
+  const clean = normalizeTopic(topic);
+  const english = expandTopic(clean);
+  const anchors = signals.length ? signals.slice(0, 10) : Array.from({ length: 10 }, (_, i) => signal('groq', `${english} pain point ${i + 1}`, `No strong live public signal was found yet; use this as a hypothesis around ${clean}.`, 62 - i, [clean]));
+  const scenarios = [
+    ['智能选购助手', '消费者不知道怎么比较型号、尺寸、安装条件和真实差评。', '做垂直选购问答 + 对比表 + 避坑清单，先从高客单价/低频决策品类切入。'],
+    ['维修报价核验器', '用户面对维修/安装报价时缺少基准价，容易被信息差收割。', '上传报价单或描述问题，输出合理价格区间、材料清单和追问话术。'],
+    ['评论痛点挖掘器', '卖家和开发者很难从评论、论坛、Reddit 里快速看到真实抱怨。', '抓取公开评论，聚类成痛点、功能机会和营销文案。'],
+    ['本地服务线索雷达', '本地服务需求分散在论坛、社区和搜索里，商家很难及时捕捉。', '监控关键词讨论，给服务商推送可跟进线索和回复草稿。'],
+    ['安装/使用指南生成器', '用户买完产品后不会装、不会维护，客服重复回答同类问题。', '把说明书、视频和 FAQ 变成一步步交互式指南。'],
+    ['价格与库存监控器', '用户想等降价，商家想盯竞品价格，但手动看很低效。', '监控多个渠道价格、库存、促销，生成提醒和趋势图。'],
+    ['售后客服 Copilot', '小商家客服需要解释故障、退换货、保修边界，但缺少标准答案。', '基于产品知识库生成回复、诊断问题和下一步处理建议。'],
+    ['B2B 采购对比表', '企业采购要比较规格、合规、报价和交付，但资料格式混乱。', '把多个供应商资料结构化，自动生成决策矩阵。'],
+    ['内容 SEO 机会库', '垂直品类里大量长尾问题没人系统回答。', '从搜索建议和社区问题生成内容选题、标题和落地页大纲。'],
+    ['质检反馈仪表盘', '品牌方很难把售后、差评、返修原因变成产品改进优先级。', '聚合反馈并按频次、严重度、付费影响评分。'],
+  ];
+  return scenarios.map(([suffix, pain, angle], index) => {
+    const rank = index + 1;
+    const anchor = anchors[index % anchors.length];
+    const score = Math.max(68, Math.min(92, scoreIdea(anchor, rank) + (rank <= 3 ? 6 : 0)));
+    return idea(
+      rank,
+      `${clean} ${suffix}`,
+      [...new Set([anchor.source, rank % 3 === 0 ? 'hackernews' : 'reddit', 'groq'])],
+      `围绕“${clean}”的海外信号显示：${pain} 参考信号：${isTopicTitleRelevant(anchor, clean) ? cleanupTitle(anchor.title) : `公开 ${SOURCE_META[anchor.source]?.label || '社区'} 相关讨论`}。`,
+      angle,
+      score,
+      rank <= 3 ? '简单' : rank <= 8 ? '中等' : '困难',
+      rank <= 4 ? '强' : '中等',
+      ['关键词实时抓取', '痛点聚类', 'AI 结构化建议', '可分享报告/清单', '收藏与导出'],
+      ['Google 搜索 + 表格', '垂直论坛手动检索', '通用 ChatGPT 工作流'],
+      [`用 “${english}” 在 Reddit/HN/Product Hunt 找 30 条真实讨论`, '做一个只覆盖单场景的落地页', '投放到对应 subreddit / Facebook group / SEO 长尾词', '找 10 个目标用户访谈是否愿意付费', '先卖报告/订阅，再做自动化产品'],
+      ['公开信号可能不足，需要补充 SEO/电商评论源', '中文关键词需要翻译成英文后再抓海外数据', '如果品类太低频，要转向 B2B 或本地服务场景'],
+    );
+  });
+}
+
 function cleanupTitle(title) {
   return String(title || 'workflow pain point').replace(/^show hn:\s*/i, '').replace(/^ask hn:\s*/i, '').slice(0, 54);
 }
@@ -209,12 +319,13 @@ function makeIdeaTitle(base, source) {
   return `${SOURCE_META[source]?.short || 'AI'} 信号驱动的${normalized.length > 16 ? normalized.slice(0, 16) : normalized}工具`;
 }
 
-async function summarizeWithGroq(signals) {
+async function summarizeWithGroq(signals, topic = '') {
   const key = process.env.GROQ_API_KEY;
   if (!key) return null;
   const model = process.env.GROQ_MODEL || 'llama-3.1-70b-versatile';
   const payload = signals.slice(0, 28).map((s) => ({ source: s.source, title: s.title, summary: s.summary, heat: s.heat }));
-  const prompt = `你是给中国独立开发者服务的创业选题分析师。基于这些海外产品/讨论信号，输出 JSON，字段为 ideas，必须正好 10 条。每条包含：title, sources, painPoint, copycatAngle, score, difficulty, monetizationSignal, mvpScope, competitors, validationSteps, riskFlags, targetUser, whyNow, summary。sources 只能用 producthunt/hackernews/reddit/groq。difficulty 用 简单/中等/困难。monetizationSignal 用 弱/中等/强。只输出 JSON。信号：${JSON.stringify(payload)}`;
+  const topicLine = topic ? `本次用户搜索关键词：${topic}；海外检索词：${expandTopic(topic)}。请优先围绕这个主题生成机会，不要泛泛输出 AI 工具。` : '';
+  const prompt = `你是给中国独立开发者服务的创业选题分析师。${topicLine} 基于这些海外产品/讨论信号，输出 JSON，字段为 ideas，必须正好 10 条。每条包含：title, sources, painPoint, copycatAngle, score, difficulty, monetizationSignal, mvpScope, competitors, validationSteps, riskFlags, targetUser, whyNow, summary。sources 只能用 producthunt/hackernews/reddit/groq。difficulty 用 简单/中等/困难。monetizationSignal 用 弱/中等/强。只输出 JSON。信号：${JSON.stringify(payload)}`;
   const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
@@ -252,44 +363,67 @@ async function summarizeWithGroq(signals) {
   return ideas.length === 10 ? ideas : null;
 }
 
-async function collectSignals() {
+async function collectSignals(topic = '') {
   const groups = await Promise.allSettled([
-    fetchProductHuntSignals(),
-    fetchHackerNewsSignals(),
-    fetchRedditSignals(),
+    fetchProductHuntSignals(topic),
+    fetchHackerNewsSignals(topic),
+    fetchRedditSignals(topic),
   ]);
   const live = groups.flatMap((result) => result.status === 'fulfilled' ? result.value : []);
+  const relevantLive = topic ? live.filter((item) => isTopicTitleRelevant(item, topic) || (item.source === 'producthunt' && isTopicRelevant(item, topic))) : live;
+  if (topic) {
+    const synthetic = buildTopicFallbackIdeas(topic, relevantLive).slice(0, Math.max(0, 10 - relevantLive.length)).map((item) => signal(
+      'groq',
+      item.title,
+      item.painPoint,
+      item.score,
+      [topic],
+    ));
+    return [...relevantLive, ...synthetic].slice(0, 28).sort((a, b) => b.heat - a.heat);
+  }
   const merged = live.length >= 8 ? live : [...live, ...DEMO_SIGNALS].slice(0, 24);
   return merged.sort((a, b) => b.heat - a.heat);
 }
 
-export async function refreshData(force = false) {
-  if (!force && cache.ideas && Date.now() - cache.updatedAt < CACHE_TTL) return getPayload();
+export async function refreshData(force = false, options = {}) {
+  const topic = normalizeTopic(typeof options === 'string' ? options : options.topic);
+  const cacheKey = topic || '__today__';
+  const entry = cacheStore.get(cacheKey) || emptyCacheEntry(topic);
+  if (!force && entry.ideas && Date.now() - entry.updatedAt < CACHE_TTL) return getPayload(entry);
   try {
-    const signals = await collectSignals();
-    const groqIdeas = await summarizeWithGroq(signals).catch(() => null);
-    const ideas = groqIdeas || DEMO_IDEAS;
-    cache.signals = signals;
-    cache.ideas = ideas.map((item, index) => ({ ...item, rank: index + 1 }));
-    cache.updatedAt = Date.now();
-    cache.mode = groqIdeas ? 'groq' : (signals.some((s) => !DEMO_SIGNALS.find((d) => d.id === s.id)) ? 'live-fallback' : 'demo');
+    const signals = await collectSignals(topic);
+    const groqIdeas = await summarizeWithGroq(signals, topic).catch(() => null);
+    const ideas = groqIdeas || buildFallbackIdeas(signals, topic);
+    entry.signals = signals;
+    entry.ideas = ideas.map((item, index) => ({ ...item, id: `${topic ? 'topic' : 'idea'}-${index + 1}-${String(item.title).toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]+/g, '-').slice(0, 24)}`, rank: index + 1 }));
+    entry.updatedAt = Date.now();
+    entry.mode = groqIdeas ? 'groq-live' : (topic ? 'topic-live-fallback' : (signals.some((s) => !DEMO_SIGNALS.find((d) => d.id === s.id)) ? 'live-fallback' : 'demo'));
+    entry.error = '';
   } catch (error) {
-    cache.signals = DEMO_SIGNALS;
-    cache.ideas = DEMO_IDEAS;
-    cache.updatedAt = Date.now();
-    cache.mode = 'demo';
-    cache.error = error.message;
+    entry.signals = topic ? collectStaticTopicSignals(topic) : DEMO_SIGNALS;
+    entry.ideas = buildFallbackIdeas(entry.signals, topic);
+    entry.updatedAt = Date.now();
+    entry.mode = topic ? 'topic-demo' : 'demo';
+    entry.error = error.message;
   }
-  return getPayload();
+  cacheStore.set(cacheKey, entry);
+  return getPayload(entry);
 }
 
-export function getPayload() {
-  const signals = cache.signals || DEMO_SIGNALS;
-  const ideas = cache.ideas || DEMO_IDEAS;
+function collectStaticTopicSignals(topic) {
+  return buildTopicFallbackIdeas(topic, []).slice(0, 10).map((item) => signal('groq', item.title, item.painPoint, item.score, [topic]));
+}
+
+export function getPayload(entry = cacheStore.get('__today__') || emptyCacheEntry()) {
+  const signals = entry.signals || DEMO_SIGNALS;
+  const ideas = entry.ideas || DEMO_IDEAS;
   return {
-    updatedAt: new Date(cache.updatedAt || Date.now()).toISOString(),
+    updatedAt: new Date(entry.updatedAt || Date.now()).toISOString(),
     cacheTtlHours: 6,
-    mode: cache.mode,
+    mode: entry.mode,
+    topic: entry.topic || '',
+    expandedTopic: entry.topic ? expandTopic(entry.topic) : '',
+    error: entry.error || '',
     sourceMeta: SOURCE_META,
     stats: buildStats(signals, ideas),
     signals,

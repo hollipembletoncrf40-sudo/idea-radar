@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   Activity, AlertTriangle, ArrowDownToLine, Bookmark, Bot, CalendarDays, Check,
@@ -95,15 +95,24 @@ function App() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [outline, setOutline] = useState(null);
+  const requestSeq = useRef(0);
 
-  useEffect(() => { loadIdeas(); }, []);
+  useEffect(() => {
+    const term = query.trim();
+    if (term.length === 1) return;
+    const timer = setTimeout(() => loadIdeas(false, term), term ? 650 : 0);
+    return () => clearTimeout(timer);
+  }, [query]);
 
-  async function loadIdeas(force = false) {
+  async function loadIdeas(force = false, term = query.trim()) {
     try {
-      force ? setRefreshing(true) : setLoading(true);
+      const seq = ++requestSeq.current;
+      force || payload ? setRefreshing(true) : setLoading(true);
       setError('');
-      const res = await fetch(force ? '/api/refresh' : '/api/ideas', { method: force ? 'POST' : 'GET' });
+      const qs = term ? `?q=${encodeURIComponent(term)}` : '';
+      const res = await fetch(`${force ? '/api/refresh' : '/api/ideas'}${qs}`, { method: force ? 'POST' : 'GET' });
       const data = await res.json();
+      if (seq !== requestSeq.current) return;
       if (!res.ok) throw new Error(data.error || '加载失败');
       setPayload(data);
       setSelectedId((old) => old && data.ideas.some((x) => x.id === old) ? old : data.ideas[0]?.id);
@@ -128,13 +137,13 @@ function App() {
       if (filter !== 'all') return idea.sources.includes(filter);
       return true;
     });
-    if (q) list = list.filter((idea) => `${idea.title} ${idea.painPoint} ${idea.copycatAngle} ${idea.competitors?.join(' ')}`.toLowerCase().includes(q));
+    if (q && !payload?.topic) list = list.filter((idea) => `${idea.title} ${idea.painPoint} ${idea.copycatAngle} ${idea.competitors?.join(' ')}`.toLowerCase().includes(q));
     return [...list].sort((a, b) => sort === 'difficulty'
       ? difficultyWeight(a.difficulty) - difficultyWeight(b.difficulty)
       : sort === 'money'
         ? moneyWeight(b.monetizationSignal) - moneyWeight(a.monetizationSignal)
         : b.score - a.score);
-  }, [ideas, filter, query, saved, sort]);
+  }, [ideas, filter, query, saved, sort, payload?.topic]);
 
   const selected = ideas.find((x) => x.id === selectedId) || filteredIdeas[0] || ideas[0];
 
@@ -199,13 +208,14 @@ function App() {
       <header className="top-command">
         <div className="today-chip"><b>TODAY</b><CalendarDays size={16}/><span>{dateLabel()}</span></div>
         <div className="clock-chip"><span>LOCAL</span>{new Date().toLocaleTimeString('zh-CN', { hour12: false })}</div>
-        <label className="search-box"><Search size={18}/><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索 产品 / 关键词 / 痛点（⌘K）"/></label>
-        <button className="ghost-btn" onClick={() => loadIdeas(true)} disabled={refreshing}>{refreshing ? <Loader2 className="spin" size={17}/> : <RefreshCw size={17}/>}刷新同步</button>
+        <label className="search-box"><Search size={18}/><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="输入关键词实时抓取，如：马桶 / invoice / chrome extension"/></label>
+        <button className="ghost-btn" onClick={() => loadIdeas(true, query.trim())} disabled={refreshing}>{refreshing ? <Loader2 className="spin" size={17}/> : <RefreshCw size={17}/>}刷新同步</button>
         <button className="ghost-btn"><ArrowDownToLine size={17}/>导出<ChevronDown size={14}/></button>
         <div className="system-bars"><span>SYSTEM<br/><b>ONLINE</b></span><span>AI<br/><b>ACTIVE</b></span><span>DATA<br/><b>LIVE</b></span><i/></div>
       </header>
 
       {error && <div className="error-banner"><AlertTriangle size={16}/>{error}</div>}
+      {payload?.topic && <div className="query-banner"><Search size={15}/> 实时搜索：<b>{payload.topic}</b><span>海外检索词：{payload.expandedTopic}</span><em>{payload.mode}</em></div>}
 
       <section className="overview-panel terminal-panel">
         <div className="panel-caption"><b>情报总览</b><span>/ INTELLIGENCE OVERVIEW</span></div>
@@ -229,7 +239,7 @@ function App() {
       </section>
 
       <section className="ideas-panel terminal-panel">
-        <div className="table-head"><div><h2>今天值得抄的 10 个产品灵感</h2><span>显示 {filteredIdeas.length} / {ideas.length} 个机会</span></div><div className="table-actions"><label>排序：<select value={sort} onChange={(e) => setSort(e.target.value)}><option value="score">综合评分</option><option value="money">变现信号</option><option value="difficulty">落地难度</option></select></label><button><Filter size={16}/>筛选</button></div></div>
+        <div className="table-head"><div><h2>{payload?.topic ? `“${payload.topic}”相关产品灵感` : '今天值得抄的 10 个产品灵感'}</h2><span>显示 {filteredIdeas.length} / {ideas.length} 个机会 · {payload?.mode || 'demo'}</span></div><div className="table-actions"><label>排序：<select value={sort} onChange={(e) => setSort(e.target.value)}><option value="score">综合评分</option><option value="money">变现信号</option><option value="difficulty">落地难度</option></select></label><button><Filter size={16}/>筛选</button></div></div>
         <div className="idea-table">
           <div className="table-row table-header"><span>#</span><span>产品灵感</span><span>来源</span><span>核心痛点</span><span>可抄角度</span><span>综合评分</span><span>落地难度</span><span>变现信号</span></div>
           {filteredIdeas.map((idea) => <button className={`table-row ${selected?.id === idea.id ? 'selected' : ''}`} key={idea.id} onClick={() => { setSelectedId(idea.id); setOutline(null); }}>
