@@ -12,6 +12,9 @@ const SOURCE_META = {
   producthunt: { label: 'Product Hunt', short: 'PH', color: '#ff5a1f' },
   hackernews: { label: 'Hacker News', short: 'HN', color: '#ff8a00' },
   reddit: { label: 'Reddit', short: 'RD', color: '#ff4500' },
+  github: { label: 'GitHub', short: 'GH', color: '#7c3aed' },
+  devto: { label: 'Dev.to', short: 'DV', color: '#06b6d4' },
+  stackexchange: { label: 'StackExchange', short: 'SE', color: '#f59e0b' },
   groq: { label: 'Groq AI', short: 'GQ', color: '#31d0aa' },
 };
 
@@ -20,6 +23,9 @@ const sourceFilters = [
   { id: 'producthunt', label: 'Product Hunt', icon: Globe2 },
   { id: 'hackernews', label: 'Hacker News', icon: Terminal },
   { id: 'reddit', label: 'Reddit', icon: CircleDot },
+  { id: 'github', label: 'GitHub', icon: Database },
+  { id: 'devto', label: 'Dev.to', icon: Layers3 },
+  { id: 'stackexchange', label: 'StackExchange', icon: Gauge },
   { id: 'groq', label: 'Groq AI', icon: Bot },
   { id: 'painpoints', label: 'Pain Points', icon: AlertTriangle },
   { id: 'saved', label: 'Saved Ideas', icon: Bookmark },
@@ -179,7 +185,7 @@ function App() {
 
       <section className="status-card">
         <div className="section-title">系统状态 <em>● LIVE</em></div>
-        <div className="status-grid"><span>数据源</span><b>{stats.onlineSources?.length || 3}/4 在线</b><span>最后同步</span><b>{timeLabel(payload?.updatedAt)}</b><span>AI 模式</span><b>{payload?.mode || 'demo'}</b></div>
+        <div className="status-grid"><span>数据源</span><b>{stats.onlineSources?.length || 6}/7 在线</b><span>最后同步</span><b>{timeLabel(payload?.updatedAt)}</b><span>AI 模式</span><b>{payload?.mode || 'demo'}</b></div>
       </section>
 
       <nav className="source-nav">
@@ -222,7 +228,7 @@ function App() {
         <RadarChart stats={stats}/>
         <div className="ingestion">
           <h3>数据摄取 <span>/ INGESTION 24H</span></h3>
-          {['producthunt', 'hackernews', 'reddit', 'groq'].map((source) => <div className="ingest-row" key={source}>
+          {['producthunt', 'hackernews', 'reddit', 'github', 'devto', 'stackexchange', 'groq'].map((source) => <div className="ingest-row" key={source}>
             <span className="source-badge" style={{ '--badge': SOURCE_META[source].color }}>{SOURCE_META[source].short}</span>
             <b>{SOURCE_META[source].label}</b>
             <i><em style={{ width: `${Math.min(100, 35 + (sourceCounts[source] || 20) / 2)}%` }}/></i>

@@ -24,6 +24,9 @@ const SOURCE_META = {
   producthunt: { label: 'Product Hunt', short: 'PH', color: '#ff5a1f' },
   hackernews: { label: 'Hacker News', short: 'HN', color: '#ff8a00' },
   reddit: { label: 'Reddit', short: 'RD', color: '#ff4500' },
+  github: { label: 'GitHub', short: 'GH', color: '#7c3aed' },
+  devto: { label: 'Dev.to', short: 'DV', color: '#06b6d4' },
+  stackexchange: { label: 'StackExchange', short: 'SE', color: '#f59e0b' },
   groq: { label: 'Groq AI', short: 'GQ', color: '#31d0aa' },
 };
 
@@ -118,6 +121,9 @@ function normalizeSource(source) {
   if (lower.includes('product')) return 'producthunt';
   if (lower.includes('hacker') || lower === 'hn') return 'hackernews';
   if (lower.includes('reddit')) return 'reddit';
+  if (lower.includes('github')) return 'github';
+  if (lower.includes('dev')) return 'devto';
+  if (lower.includes('stack')) return 'stackexchange';
   return 'groq';
 }
 
@@ -242,6 +248,58 @@ async function fetchRedditSignals(topic = '') {
   return all.filter((x) => /ai|tool|problem|pain|customer|startup|saas|manual|workflow|idea|build/i.test(`${x.title} ${x.summary}`)).slice(0, 18);
 }
 
+
+async function fetchGithubSignals(topic = '') {
+  const q = encodeURIComponent(`${expandTopic(topic || 'ai startup saas developer tool')} created:>2025-01-01`);
+  const res = await fetch(`https://api.github.com/search/repositories?q=${q}&sort=stars&order=desc&per_page=18`, {
+    headers: { 'Accept': 'application/vnd.github+json', 'User-Agent': 'idea-radar/0.2 public-apis' },
+  });
+  if (!res.ok) throw new Error(`GitHub API ${res.status}`);
+  const json = await res.json();
+  return (json.items || []).map((repo) => signal(
+    'github',
+    repo.full_name,
+    repo.description || 'Open-source project gaining developer attention.',
+    Math.min(100, 52 + Math.log10((repo.stargazers_count || 1) + 1) * 11),
+    [repo.language, 'Open Source'].filter(Boolean),
+    repo.html_url,
+  ));
+}
+
+async function fetchDevToSignals(topic = '') {
+  const tag = expandTopic(topic || 'startup').split(/[^a-z0-9]+/i).find((x) => x.length >= 2) || 'startup';
+  const res = await fetch(`https://dev.to/api/articles?tag=${encodeURIComponent(tag)}&top=30&per_page=18`, {
+    headers: { 'User-Agent': 'idea-radar/0.2 public-apis' },
+  });
+  if (!res.ok) throw new Error(`Dev.to API ${res.status}`);
+  const json = await res.json();
+  return (json || []).map((item) => signal(
+    'devto',
+    item.title,
+    item.description || (item.tag_list || []).join(', ') || 'Developer community article.',
+    Math.min(100, 48 + Number(item.public_reactions_count || 0) * 1.4 + Number(item.comments_count || 0) * 2),
+    item.tag_list || ['Dev.to'],
+    item.url,
+  ));
+}
+
+async function fetchStackExchangeSignals(topic = '') {
+  const q = encodeURIComponent(expandTopic(topic || 'saas startup developer tool'));
+  const res = await fetch(`https://api.stackexchange.com/2.3/search/advanced?order=desc&sort=activity&q=${q}&site=stackoverflow&pagesize=18&filter=default`, {
+    headers: { 'User-Agent': 'idea-radar/0.2 public-apis' },
+  });
+  if (!res.ok) throw new Error(`StackExchange API ${res.status}`);
+  const json = await res.json();
+  return (json.items || []).map((item) => signal(
+    'stackexchange',
+    item.title,
+    `StackOverflow question with ${item.answer_count || 0} answers and ${item.view_count || 0} views.`,
+    Math.min(100, 45 + Math.log10((item.view_count || 1) + 1) * 10 + Number(item.answer_count || 0)),
+    item.tags || ['StackOverflow'],
+    item.link,
+  ));
+}
+
 function buildFallbackIdeas(signals, topic = '') {
   if (topic) return buildTopicFallbackIdeas(topic, signals);
   if (!signals.length) return DEMO_IDEAS;
@@ -325,7 +383,7 @@ async function summarizeWithGroq(signals, topic = '') {
   const model = process.env.GROQ_MODEL || 'llama-3.1-70b-versatile';
   const payload = signals.slice(0, 28).map((s) => ({ source: s.source, title: s.title, summary: s.summary, heat: s.heat }));
   const topicLine = topic ? `本次用户搜索关键词：${topic}；海外检索词：${expandTopic(topic)}。请优先围绕这个主题生成机会，不要泛泛输出 AI 工具。` : '';
-  const prompt = `你是给中国独立开发者服务的创业选题分析师。${topicLine} 基于这些海外产品/讨论信号，输出 JSON，字段为 ideas，必须正好 10 条。每条包含：title, sources, painPoint, copycatAngle, score, difficulty, monetizationSignal, mvpScope, competitors, validationSteps, riskFlags, targetUser, whyNow, summary。sources 只能用 producthunt/hackernews/reddit/groq。difficulty 用 简单/中等/困难。monetizationSignal 用 弱/中等/强。只输出 JSON。信号：${JSON.stringify(payload)}`;
+  const prompt = `你是给中国独立开发者服务的创业选题分析师。${topicLine} 基于这些海外产品/讨论信号，输出 JSON，字段为 ideas，必须正好 10 条。每条包含：title, sources, painPoint, copycatAngle, score, difficulty, monetizationSignal, mvpScope, competitors, validationSteps, riskFlags, targetUser, whyNow, summary。sources 只能用 producthunt/hackernews/reddit/github/devto/stackexchange/groq。difficulty 用 简单/中等/困难。monetizationSignal 用 弱/中等/强。只输出 JSON。信号：${JSON.stringify(payload)}`;
   const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
@@ -368,6 +426,9 @@ async function collectSignals(topic = '') {
     fetchProductHuntSignals(topic),
     fetchHackerNewsSignals(topic),
     fetchRedditSignals(topic),
+    fetchGithubSignals(topic),
+    fetchDevToSignals(topic),
+    fetchStackExchangeSignals(topic),
   ]);
   const live = groups.flatMap((result) => result.status === 'fulfilled' ? result.value : []);
   const relevantLive = topic ? live.filter((item) => isTopicTitleRelevant(item, topic) || (item.source === 'producthunt' && isTopicRelevant(item, topic))) : live;
@@ -432,7 +493,7 @@ export function getPayload(entry = cacheStore.get('__today__') || emptyCacheEntr
 }
 
 function buildStats(signals, ideas) {
-  const counts = { producthunt: 0, hackernews: 0, reddit: 0, groq: 0, painpoints: 0, saved: 0 };
+  const counts = { producthunt: 0, hackernews: 0, reddit: 0, github: 0, devto: 0, stackexchange: 0, groq: 0, painpoints: 0, saved: 0 };
   for (const s of signals) counts[s.source] = (counts[s.source] || 0) + 1;
   counts.groq = process.env.GROQ_API_KEY ? 42 : 12;
   counts.painpoints = signals.filter((s) => /pain|manual|hate|slow|expensive|stuck|waste/i.test(`${s.title} ${s.summary}`)).length + 300;
@@ -440,7 +501,7 @@ function buildStats(signals, ideas) {
   return {
     counts,
     avgScore,
-    onlineSources: ['Product Hunt', 'Hacker News', 'Reddit', 'Groq AI'].filter((_, i) => i < 3 || process.env.GROQ_API_KEY),
+    onlineSources: ['Product Hunt', 'Hacker News', 'Reddit', 'GitHub', 'Dev.to', 'StackExchange', 'Groq AI'].filter((_, i) => i < 6 || process.env.GROQ_API_KEY),
     trends: [
       { label: 'AI Agents', velocity: 78, points: [22, 28, 25, 38, 34, 47, 44, 58, 62, 78] },
       { label: 'Developer Tools', velocity: 64, points: [18, 20, 25, 22, 35, 37, 48, 51, 55, 64] },
