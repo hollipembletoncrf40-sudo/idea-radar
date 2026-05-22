@@ -1,29 +1,19 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import {
-  Activity, AlertTriangle, ArrowDownToLine, Bookmark, Bot, CalendarDays, Check,
-  ChevronDown, CircleDot, Cpu, Database, ExternalLink, Filter, Gauge, Globe2,
-  Layers3, Loader2, Radar, RefreshCw, Search, ShieldAlert, Sparkles, Terminal,
-  Zap,
-} from 'lucide-react';
+import { BookOpen, Brain, Clock, Compass, ExternalLink, Flame, Layers, Loader2, Network, Search, Settings, Sparkles, Star, Target } from 'lucide-react';
 import './styles.css';
 
-const SOURCE_META = {
-  producthunt: { label: 'Product Hunt', short: 'PH', color: '#ff5a1f' },
-  hackernews: { label: 'Hacker News', short: 'HN', color: '#ff8a00' },
-  reddit: { label: 'Reddit', short: 'RD', color: '#ff4500' },
-  groq: { label: 'Groq AI', short: 'GQ', color: '#31d0aa' },
-};
-
-const sourceFilters = [
-  { id: 'all', label: '全部信号', icon: Radar },
-  { id: 'producthunt', label: 'Product Hunt', icon: Globe2 },
-  { id: 'hackernews', label: 'Hacker News', icon: Terminal },
-  { id: 'reddit', label: 'Reddit', icon: CircleDot },
-  { id: 'groq', label: 'Groq AI', icon: Bot },
-  { id: 'painpoints', label: 'Pain Points', icon: AlertTriangle },
-  { id: 'saved', label: 'Saved Ideas', icon: Bookmark },
+const categories = [
+  { id: 'all', label: '全部 AI', count: 'Live', icon: Compass },
+  { id: 'llm', label: 'LLM 大模型', count: 'cs.CL', icon: Brain },
+  { id: 'agent', label: 'Agent 智能体', count: 'cs.AI', icon: Sparkles },
+  { id: 'multimodal', label: 'Multimodal 多模态', count: 'cs.CV', icon: Layers },
+  { id: 'robotics', label: 'Robotics 机器人', count: 'cs.RO', icon: Target },
+  { id: 'security', label: 'Security 安全', count: 'cs.CR', icon: Settings },
+  { id: 'infra', label: 'AI Infra 基础设施', count: 'cs.LG', icon: Network },
 ];
+const interestPresets = ['LLM', 'Agent', 'Reasoning', 'RAG', 'Multimodal', 'AI Safety', 'Robotics', 'Inference', 'Benchmark', 'Video generation'];
+const tagNames = { llm: 'LLM', agent: 'Agent', multimodal: '多模态', robotics: '机器人', security: '安全', infra: '基础设施' };
 
 function useLocalState(key, initial) {
   const [value, setValue] = useState(() => {
@@ -32,263 +22,113 @@ function useLocalState(key, initial) {
   useEffect(() => { localStorage.setItem(key, JSON.stringify(value)); }, [key, value]);
   return [value, setValue];
 }
-
-function timeLabel(date) {
-  if (!date) return '--:--';
-  return new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' }).format(new Date(date));
+function cnDate(date) {
+  if (!date) return '';
+  return new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(date));
 }
-
-function dateLabel(date = new Date()) {
-  return new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short' }).format(date);
+function splitSentences(text) {
+  return String(text || '').replace(/\s+/g, ' ').split(/(?<=[.!?])\s+/).filter(Boolean);
 }
-
-function sourceBadges(sources = []) {
-  return [...new Set(sources)].map((source, index) => {
-    const meta = SOURCE_META[source] || SOURCE_META.groq;
-    return <span className="source-badge" style={{ '--badge': meta.color }} key={`${source}-${index}`}>{meta.short}</span>;
-  });
+function buildExpansion(paper) {
+  const tags = paper.tags || [];
+  const base = ['相关 Benchmark', '训练数据与评测集', '开源代码/复现实验', '产业落地场景'];
+  if (tags.includes('agent')) return ['ReAct', 'Toolformer', 'Reflexion', 'Memory Agents', ...base];
+  if (tags.includes('multimodal')) return ['CLIP', 'VLM', 'Diffusion Transformer', 'Video Understanding', ...base];
+  if (tags.includes('security')) return ['Jailbreak', 'Adversarial Attack', 'Model Alignment', 'Red Teaming', ...base];
+  if (tags.includes('infra')) return ['Quantization', 'Distillation', 'KV Cache', 'Speculative Decoding', ...base];
+  return ['Transformer', 'Instruction Tuning', 'Chain-of-Thought', 'RAG', ...base];
 }
-
-function Sparkline({ points = [], amber = false }) {
-  const path = points.map((p, i) => {
-    const x = (i / Math.max(1, points.length - 1)) * 100;
-    const y = 42 - (p / 100) * 34;
-    return `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
-  }).join(' ');
-  return <svg className={`sparkline ${amber ? 'amber' : ''}`} viewBox="0 0 100 44" preserveAspectRatio="none"><path d={path}/></svg>;
-}
-
-function RadarChart({ stats }) {
-  const values = [86, 91, 81, 62, 89, 56];
-  const labels = ['市场潜力', '趋势热度', '变现潜力', '竞争强度', '需求强度', '落地难度'];
-  const points = values.map((v, i) => {
-    const angle = -Math.PI / 2 + i * (Math.PI * 2 / values.length);
-    const r = (v / 100) * 78;
-    return [100 + Math.cos(angle) * r, 100 + Math.sin(angle) * r];
-  });
-  return <div className="radar-card">
-    <svg viewBox="0 0 200 200" className="radar-svg">
-      {[30, 52, 74].map((r) => <polygon key={r} points={Array.from({ length: 6 }, (_, i) => {
-        const a = -Math.PI / 2 + i * Math.PI * 2 / 6;
-        return `${100 + Math.cos(a) * r},${100 + Math.sin(a) * r}`;
-      }).join(' ')} />)}
-      {Array.from({ length: 6 }, (_, i) => {
-        const a = -Math.PI / 2 + i * Math.PI * 2 / 6;
-        return <line key={i} x1="100" y1="100" x2={100 + Math.cos(a) * 82} y2={100 + Math.sin(a) * 82}/>;
-      })}
-      <polygon className="radar-fill" points={points.map(([x, y]) => `${x},${y}`).join(' ')} />
-      {points.map(([x, y], i) => <circle key={i} cx={x} cy={y} r="4"/>)}
-    </svg>
-    {labels.map((label, i) => <span key={label} className={`radar-label l${i}`}>{label} <b>{values[i] / 10}</b></span>)}
-    <div className="scan-line" />
-  </div>;
+function explainPaper(paper) {
+  if (!paper) return null;
+  const text = `${paper.title}. ${paper.summary}`.toLowerCase();
+  const first = splitSentences(paper.summary).slice(0, 2).join(' ');
+  const has = (words) => words.some((w) => text.includes(w));
+  let problem = '它试图解决 AI 系统从“能回答”走向“能稳定完成任务”的问题。';
+  let principle = '核心思路是把输入信息经过模型表示、推理或训练流程处理，再用实验指标验证是否比旧方法更稳定、更准确或更高效。';
+  let architecture = ['输入/数据', '模型或方法', '训练/推理流程', '评测指标', '结论与局限'];
+  let metaphor = '你可以把它理解成一台新机器：作者不是只说机器更好，而是解释它换了哪个零件、怎么运转、在哪些场景下跑赢旧机器。';
+  if (has(['agent', 'tool', 'planning', 'autonomous'])) {
+    problem = '它关注的是：AI 不只是回答问题，而是能否规划步骤、调用工具、根据反馈持续完成任务。';
+    principle = '实现原理通常是“任务目标 → 计划拆解 → 工具/环境交互 → 观察反馈 → 重新决策”的闭环。重点看它如何减少错误累积和无效行动。';
+    architecture = ['用户目标', '规划器', '工具调用', '环境反馈', '记忆/反思模块', '结果验证'];
+    metaphor = '像给一个实习生配了任务清单、工具箱和复盘机制，不只看他说得好不好，还看他能不能真的把活干完。';
+  } else if (has(['vision-language', 'multimodal', 'image', 'video', 'audio', 'visual'])) {
+    problem = '它关注的是：模型能不能把文字、图像、视频或声音放在同一个语义空间里理解。';
+    principle = '实现原理通常是把不同模态编码成可比较的向量，再通过对齐训练、交叉注意力或统一生成模型完成理解与生成。';
+    architecture = ['图像/视频/音频输入', '模态编码器', '跨模态对齐', '语言模型/生成器', '下游任务评测'];
+    metaphor = '像给 AI 装上眼睛和耳朵，再教它把看到、听到的东西翻译成人能理解的语言。';
+  } else if (has(['efficient', 'inference', 'serving', 'compression', 'distillation', 'quantization'])) {
+    problem = '它关注的是：如何让 AI 模型更便宜、更快、更容易部署，而不是只追求更大参数。';
+    principle = '实现原理通常是压缩模型、优化推理路径、减少计算冗余，或者用小模型学习大模型能力。';
+    architecture = ['原始模型', '压缩/调度策略', '推理加速', '成本/延迟评测', '质量损失分析'];
+    metaphor = '像把一辆很耗油的跑车改造成能日常通勤的车：速度要保留，成本要降下来。';
+  } else if (has(['safety', 'jailbreak', 'adversarial', 'privacy', 'attack', 'security'])) {
+    problem = '它关注的是：AI 系统在攻击、诱导、隐私泄露或不安全输出下是否可靠。';
+    principle = '实现原理通常是设计攻击/防御评测，找出模型脆弱点，再用训练、过滤、验证或约束机制降低风险。';
+    architecture = ['威胁模型', '攻击/测试样本', '模型响应', '防御策略', '安全评估'];
+    metaphor = '像给 AI 做压力测试：不是看正常情况下多聪明，而是看被诱导、欺骗、攻击时会不会失控。';
+  }
+  return { oneLine: `这篇论文大概率在讲：${first || paper.title}`, problem, principle, architecture, metaphor, reading: ['先看 Abstract：只抓“解决什么问题”和“比谁更好”。', '再看 Method 图：把模块按输入、处理、输出画出来。', '然后看 Experiments：确认它在哪些任务上真的有效。', '最后看 Limitation：判断它适不适合写成自媒体选题。'], questions: ['它解决的是新问题，还是旧问题的新包装？', '方法真正创新点在哪个模块？', '它的实验场景离真实产品有多远？', '普通读者最容易听懂的类比是什么？'], expansion: buildExpansion(paper) };
 }
 
 function App() {
-  const [payload, setPayload] = useState(null);
-  const [selectedId, setSelectedId] = useState(() => localStorage.getItem('idea.selected') || null);
-  const [filter, setFilter] = useLocalState('idea.filter', 'all');
-  const [saved, setSaved] = useLocalState('idea.saved', []);
-  const [query, setQuery] = useState('');
-  const [sort, setSort] = useState('score');
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+  const [category, setCategory] = useLocalState('apr.category', 'all');
+  const [interests, setInterests] = useLocalState('apr.interests', ['LLM', 'Agent', 'Reasoning']);
+  const [onlyMine, setOnlyMine] = useLocalState('apr.onlyMine', false);
+  const [searchInput, setSearchInput] = useState('');
+  const [search, setSearch] = useState('');
+  const [papers, setPapers] = useState([]);
+  const [selectedId, setSelectedId] = useState(null);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [outline, setOutline] = useState(null);
-  const requestSeq = useRef(0);
+  const [mode, setMode] = useState('live');
+
+  useEffect(() => { const timer = setTimeout(() => setSearch(searchInput.trim()), 450); return () => clearTimeout(timer); }, [searchInput]);
+  const query = useMemo(() => ({ category, interests: onlyMine ? interests.join(',') : '', search }), [category, interests, onlyMine, search]);
 
   useEffect(() => {
-    const term = query.trim();
-    if (term.length === 1) return;
-    const timer = setTimeout(() => loadIdeas(false, term), term ? 650 : 0);
-    return () => clearTimeout(timer);
+    const controller = new AbortController();
+    setLoading(true); setError('');
+    const params = new URLSearchParams({ category: query.category, interests: query.interests, search: query.search, max: '60' });
+    fetch(`/api/papers?${params}`, { signal: controller.signal })
+      .then(async (r) => { const data = await r.json(); if (!r.ok) throw new Error(data.error || '加载失败'); return data; })
+      .then((data) => { setMode(data.mode || 'live'); setPapers(data.entries || []); setSelectedId((old) => old && data.entries?.some((p) => p.arxivId === old) ? old : data.entries?.[0]?.arxivId); })
+      .catch((e) => { if (e.name !== 'AbortError') setError(e.message || '加载失败'); })
+      .finally(() => setLoading(false));
+    return () => controller.abort();
   }, [query]);
 
-  async function loadIdeas(force = false, term = query.trim()) {
-    try {
-      const seq = ++requestSeq.current;
-      force || payload ? setRefreshing(true) : setLoading(true);
-      setError('');
-      const qs = term ? `?q=${encodeURIComponent(term)}` : '';
-      const res = await fetch(`${force ? '/api/refresh' : '/api/ideas'}${qs}`, { method: force ? 'POST' : 'GET' });
-      const data = await res.json();
-      if (seq !== requestSeq.current) return;
-      if (!res.ok) throw new Error(data.error || '加载失败');
-      setPayload(data);
-      setSelectedId((old) => old && data.ideas.some((x) => x.id === old) ? old : data.ideas[0]?.id);
-    } catch (e) {
-      setError(e.message || '加载失败');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }
+  const selected = papers.find((p) => p.arxivId === selectedId) || papers[0];
+  const explanation = explainPaper(selected);
+  const trends = useMemo(() => {
+    const map = new Map();
+    papers.forEach((p) => p.tags.forEach((t) => map.set(t, (map.get(t) || 0) + p.hotScore / 100)));
+    return [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+  }, [papers]);
+  const recommended = useMemo(() => papers.filter((p) => p.arxivId !== selected?.arxivId && (p.tags.some((t) => interests.join(' ').toLowerCase().includes(t)) || p.hotScore > 85)).slice(0, 4), [papers, interests, selected]);
+  function toggleInterest(item) { setInterests((list) => list.includes(item) ? list.filter((x) => x !== item) : [...list, item].slice(0, 8)); }
 
-  const ideas = payload?.ideas || [];
-  const stats = payload?.stats || {};
-  const signals = payload?.signals || [];
-  const sourceCounts = stats.counts || {};
-
-  const filteredIdeas = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    let list = ideas.filter((idea) => {
-      if (filter === 'saved') return saved.includes(idea.id);
-      if (filter === 'painpoints') return /手动|痛|慢|成本|重复|信息|效率|manual|pain/i.test(`${idea.painPoint} ${idea.summary}`);
-      if (filter !== 'all') return idea.sources.includes(filter);
-      return true;
-    });
-    if (q && !payload?.topic) list = list.filter((idea) => `${idea.title} ${idea.painPoint} ${idea.copycatAngle} ${idea.competitors?.join(' ')}`.toLowerCase().includes(q));
-    return [...list].sort((a, b) => sort === 'difficulty'
-      ? difficultyWeight(a.difficulty) - difficultyWeight(b.difficulty)
-      : sort === 'money'
-        ? moneyWeight(b.monetizationSignal) - moneyWeight(a.monetizationSignal)
-        : b.score - a.score);
-  }, [ideas, filter, query, saved, sort, payload?.topic]);
-
-  const selected = ideas.find((x) => x.id === selectedId) || filteredIdeas[0] || ideas[0];
-
-  useEffect(() => {
-    if (selected?.id) localStorage.setItem('idea.selected', selected.id);
-  }, [selected?.id]);
-
-  function toggleSave(idea) {
-    setSaved((list) => list.includes(idea.id) ? list.filter((id) => id !== idea.id) : [...list, idea.id]);
-  }
-
-  function generateOutline(idea) {
-    setOutline({
-      title: `${idea.title} - 落地页大纲`,
-      sections: [
-        `Hero：一句话打中痛点 —— ${idea.painPoint}`,
-        `Problem：展示现在的手动流程为什么低效`,
-        `Solution：突出可抄角度 —— ${idea.copycatAngle}`,
-        `How it works：输入 → AI 处理 → 可导出结果`,
-        `Pricing：免费试用 + ${idea.monetizationSignal === '强' ? '$9-$19/月' : '$5-$12/月'} 订阅`,
-      ],
-    });
-  }
-
-  if (loading && !payload) return <div className="boot"><Radar className="boot-icon"/><b>Idea Radar booting...</b><span>正在同步海外创业信号</span></div>;
-
-  return <div className="terminal-shell">
-    <aside className="command-sidebar">
-      <div className="brand-block">
-        <div className="brand-radar"><Radar size={30}/><span /></div>
-        <div><h1>Idea Radar</h1><p>创业选题雷达</p></div>
+  return <div className="app-shell">
+    <aside className="sidebar">
+      <div className="brand"><div className="brand-mark"><Brain size={24}/></div><div><h1>AI Paper Radar</h1><p>为科技自媒体读懂 AI 前沿</p></div></div>
+      <nav className="nav-list">{categories.map((item) => { const Icon = item.icon; return <button key={item.id} className={`nav-item ${category === item.id ? 'active' : ''}`} onClick={() => setCategory(item.id)}><Icon size={18}/><span>{item.label}</span><em>{item.count}</em></button>; })}</nav>
+      <div className="daily-map"><p>每日一图</p><h3>论文阅读路线</h3><div className="mini-chart"><span/><span/><span/><span/><span/><span/></div><button onClick={() => setOnlyMine(true)}>按我的兴趣推荐</button></div>
+    </aside>
+    <main className="main">
+      <header className="topbar"><form className="search" onSubmit={(e) => e.preventDefault()}><Search size={18}/><input value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="搜索论文标题、关键词、作者或 arXiv ID" /></form><button className={`mine ${onlyMine ? 'active' : ''}`} onClick={() => setOnlyMine(!onlyMine)}><Star size={17}/>我的兴趣</button></header>
+      <section className="interest-row">{interestPresets.map((item) => <button key={item} className={interests.includes(item) ? 'picked' : ''} onClick={() => toggleInterest(item)}>{item}</button>)}</section>
+      <div className="content-grid">
+        <section className="paper-list panel"><div className="panel-head"><div><h2>最新热门论文</h2><p>{loading ? '正在同步 arXiv 最新论文' : `已获取 ${papers.length} 篇，${mode === 'demo' ? '当前为备用演示数据' : '按热度与新鲜度排序'}`}</p></div>{loading && <Loader2 className="spin"/>}</div>{error && <div className="error">{error}</div>}{papers.map((paper) => <PaperCard key={paper.arxivId} paper={paper} selected={paper.arxivId === selected?.arxivId} onClick={() => setSelectedId(paper.arxivId)} />)}</section>
+        <section className="detail panel">{selected && explanation ? <PaperDetail paper={selected} explanation={explanation}/> : <div className="empty">暂无论文</div>}</section>
+        <aside className="right-rail"><div className="panel trend"><h3>今日趋势</h3>{trends.map(([key, score], idx) => <div className="trend-row" key={key}><b>{idx + 1}</b><span>{tagNames[key]}</span><em>热度 {(score * 10).toFixed(1)}</em><i/></div>)}</div><div className="panel recommend"><h3>为你推荐</h3>{recommended.map((p) => <button key={p.arxivId} onClick={() => setSelectedId(p.arxivId)}><strong>{p.title}</strong><span><Flame size={14}/>{p.hotScore} ｜ {cnDate(p.published)}</span></button>)}</div></aside>
       </div>
-
-      <section className="status-card">
-        <div className="section-title">系统状态 <em>● LIVE</em></div>
-        <div className="status-grid"><span>数据源</span><b>{stats.onlineSources?.length || 3}/4 在线</b><span>最后同步</span><b>{timeLabel(payload?.updatedAt)}</b><span>AI 模式</span><b>{payload?.mode || 'demo'}</b></div>
-      </section>
-
-      <nav className="source-nav">
-        <div className="nav-title">命令面板</div>
-        {sourceFilters.map((item) => {
-          const Icon = item.icon;
-          const count = item.id === 'all' ? ideas.length : item.id === 'saved' ? saved.length : sourceCounts[item.id] || 0;
-          return <button key={item.id} className={filter === item.id ? 'active' : ''} onClick={() => setFilter(item.id)}>
-            <Icon size={18}/><span>{item.label}</span><b>{count}</b><i style={{ '--level': `${Math.min(100, 25 + count / 3)}%` }} />
-          </button>;
-        })}
-      </nav>
-
-      <section className="event-stream">
-        <div className="section-title">实时事件流 <em>● LIVE</em></div>
-        {signals.slice(0, 7).map((item) => <div className="event-row" key={item.id}>
-          <span className="source-badge" style={{ '--badge': SOURCE_META[item.source]?.color }}>{SOURCE_META[item.source]?.short}</span>
-          <p>{item.title}</p><time>{Math.max(1, Math.round((Date.now() - new Date(item.capturedAt).getTime()) / 60000))}m</time>
-        </div>)}
-      </section>
-
-      <div className="profile-card"><div className="avatar">🤓</div><div><b>Indie Hacker</b><span>年度计划 · 2026</span></div><ShieldAlert size={17}/></div>
-    </aside>
-
-    <main className="center-stage">
-      <header className="top-command">
-        <div className="today-chip"><b>TODAY</b><CalendarDays size={16}/><span>{dateLabel()}</span></div>
-        <div className="clock-chip"><span>LOCAL</span>{new Date().toLocaleTimeString('zh-CN', { hour12: false })}</div>
-        <label className="search-box"><Search size={18}/><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="输入关键词实时抓取，如：马桶 / invoice / chrome extension"/></label>
-        <button className="ghost-btn" onClick={() => loadIdeas(true, query.trim())} disabled={refreshing}>{refreshing ? <Loader2 className="spin" size={17}/> : <RefreshCw size={17}/>}刷新同步</button>
-        <button className="ghost-btn"><ArrowDownToLine size={17}/>导出<ChevronDown size={14}/></button>
-        <div className="system-bars"><span>SYSTEM<br/><b>ONLINE</b></span><span>AI<br/><b>ACTIVE</b></span><span>DATA<br/><b>LIVE</b></span><i/></div>
-      </header>
-
-      {error && <div className="error-banner"><AlertTriangle size={16}/>{error}</div>}
-      {payload?.topic && <div className="query-banner"><Search size={15}/> 实时搜索：<b>{payload.topic}</b><span>海外检索词：{payload.expandedTopic}</span><em>{payload.mode}</em></div>}
-
-      <section className="overview-panel terminal-panel">
-        <div className="panel-caption"><b>情报总览</b><span>/ INTELLIGENCE OVERVIEW</span></div>
-        <RadarChart stats={stats}/>
-        <div className="ingestion">
-          <h3>数据摄取 <span>/ INGESTION 24H</span></h3>
-          {['producthunt', 'hackernews', 'reddit', 'groq'].map((source) => <div className="ingest-row" key={source}>
-            <span className="source-badge" style={{ '--badge': SOURCE_META[source].color }}>{SOURCE_META[source].short}</span>
-            <b>{SOURCE_META[source].label}</b>
-            <i><em style={{ width: `${Math.min(100, 35 + (sourceCounts[source] || 20) / 2)}%` }}/></i>
-            <strong>{sourceCounts[source] || (source === 'groq' ? 42 : 86)}</strong>
-          </div>)}
-        </div>
-        <div className="velocity-grid">
-          {(stats.trends || []).map((trend, i) => <div className="velocity-card" key={trend.label}>
-            {i === 0 ? <Radar/> : i === 1 ? <Cpu/> : i === 2 ? <Sparkles/> : <Zap/>}
-            <p>{trend.label}</p><b>↑ {trend.velocity}%</b><Sparkline points={trend.points} amber={i === 3}/>
-          </div>)}
-        </div>
-        <div className="signal-ticker"><b>信号流</b><span>SIGNAL STREAM LIVE</span><marquee>{signals.slice(0, 8).map((s) => `${SOURCE_META[s.source]?.short} ${s.title}`).join('  ·  ')}</marquee></div>
-      </section>
-
-      <section className="ideas-panel terminal-panel">
-        <div className="table-head"><div><h2>{payload?.topic ? `“${payload.topic}”相关产品灵感` : '今天值得抄的 10 个产品灵感'}</h2><span>显示 {filteredIdeas.length} / {ideas.length} 个机会 · {payload?.mode || 'demo'}</span></div><div className="table-actions"><label>排序：<select value={sort} onChange={(e) => setSort(e.target.value)}><option value="score">综合评分</option><option value="money">变现信号</option><option value="difficulty">落地难度</option></select></label><button><Filter size={16}/>筛选</button></div></div>
-        <div className="idea-table">
-          <div className="table-row table-header"><span>#</span><span>产品灵感</span><span>来源</span><span>核心痛点</span><span>可抄角度</span><span>综合评分</span><span>落地难度</span><span>变现信号</span></div>
-          {filteredIdeas.map((idea) => <button className={`table-row ${selected?.id === idea.id ? 'selected' : ''}`} key={idea.id} onClick={() => { setSelectedId(idea.id); setOutline(null); }}>
-            <span className="rank">{idea.rank}</span>
-            <strong>{idea.title}</strong>
-            <span className="source-cell">{sourceBadges(idea.sources)}</span>
-            <span>{idea.painPoint}</span>
-            <span>{idea.copycatAngle}</span>
-            <b className="score">{idea.score}</b>
-            <em className={idea.difficulty === '简单' ? 'easy' : 'medium'}>{idea.difficulty}</em>
-            <i className={`signal ${idea.monetizationSignal === '强' ? 'strong' : ''}`}><span/><span/><span/><span/><span/></i>
-          </button>)}
-        </div>
-      </section>
-
-      <section className="map-panel terminal-panel">
-        <div className="panel-caption"><b>今日机会地图</b><span>/ OPPORTUNITY MAP</span></div>
-        <div className="opportunity-map">
-          <div className="axis y">紧急度 / URGENCY</div><div className="axis x">落地难度 / BUILD EFFORT</div>
-          {(stats.opportunityMap || []).map((point) => <button key={point.rank} style={{ left: `${point.effort}%`, bottom: `${point.urgency - 25}%`, '--intent': point.paymentIntent }} onClick={() => setSelectedId(ideas.find((x) => x.rank === point.rank)?.id)}>{point.rank}</button>)}
-          <div className="legend"><span>变现信号</span><i/></div>
-        </div>
-      </section>
     </main>
-
-    <aside className="inspector terminal-panel">
-      {selected && <>
-        <div className="inspector-head"><div><span className="big-rank">{selected.rank}</span><h2>{selected.title}</h2></div><button>×</button></div>
-        <div className="score-line"><div>{sourceBadges(selected.sources)}<span className="more-chip">更多来源 12</span></div><strong>{selected.score}<small>/100</small></strong></div>
-        <div className="tabs"><button className="active">AI 总结</button><button>用户画像</button><button>验证与落地</button><button>相关讨论</button></div>
-        <section className="inspect-section"><h3>AI 总结</h3><p>{selected.summary}</p></section>
-        <section className="inspect-section"><h3>目标用户</h3><p>{selected.targetUser}</p></section>
-        <section className="inspect-section"><h3>MVP 范围</h3>{selected.mvpScope.map((item) => <p className="check" key={item}><Check size={15}/>{item}</p>)}</section>
-        <section className="inspect-section"><h3>竞品参考</h3><div className="competitors">{selected.competitors.map((item) => <span key={item}>{item}</span>)}</div></section>
-        <section className="inspect-section"><h3>验证步骤</h3><ol>{selected.validationSteps.map((item) => <li key={item}>{item}</li>)}</ol></section>
-        <section className="inspect-section risk"><h3>风险提示</h3>{selected.riskFlags.map((item) => <p key={item}><AlertTriangle size={14}/>{item}</p>)}</section>
-        {outline && <section className="inspect-section outline"><h3>{outline.title}</h3>{outline.sections.map((item) => <p key={item}>{item}</p>)}</section>}
-        <div className="inspector-actions"><button onClick={() => toggleSave(selected)}><Bookmark size={18}/>{saved.includes(selected.id) ? '已保存' : '保存灵感'}</button><button className="primary" onClick={() => generateOutline(selected)}><Zap size={18}/>生成落地页大纲</button></div>
-      </>}
-    </aside>
   </div>;
 }
-
-function difficultyWeight(value) {
-  return value === '简单' ? 1 : value === '中等' ? 2 : 3;
-}
-
-function moneyWeight(value) {
-  return value === '强' ? 3 : value === '中等' ? 2 : 1;
-}
+function PaperCard({ paper, selected, onClick }) { return <button className={`paper-card ${selected ? 'selected' : ''}`} onClick={onClick}><div><h3>{paper.title}</h3><p>arXiv: {paper.arxivId} ｜ {cnDate(paper.published)}</p><div className="tags">{paper.tags.slice(0, 3).map((t) => <span key={t}>{tagNames[t]}</span>)}</div></div><aside><b><Flame size={14}/>{paper.hotScore}</b><span>{paper.difficulty}/5<br/>难度</span></aside></button>; }
+function Metric({ icon, label, value }) { return <div className="metric">{React.cloneElement(icon, { size: 18 })}<strong>{value}</strong><span>{label}</span></div>; }
+function PaperDetail({ paper, explanation }) { return <><div className="paper-title"><div className="tags">{paper.tags.slice(0, 3).map((t) => <span key={t}>{tagNames[t]}</span>)}</div><h2>{paper.title}</h2><p>arXiv: {paper.arxivId} ｜ {cnDate(paper.published)} ｜ 作者：{paper.authors.slice(0, 3).join(', ') || 'Unknown'}</p></div><div className="metrics"><Metric icon={<Flame/>} label="热度指数" value={paper.hotScore}/><Metric icon={<BookOpen/>} label="阅读难度" value={`${paper.difficulty}/5`}/><a href={paper.pdf} target="_blank" rel="noreferrer"><ExternalLink size={18}/>PDF</a><a href={paper.url} target="_blank" rel="noreferrer"><ExternalLink size={18}/>arXiv</a></div><Tabs explanation={explanation} paper={paper}/></>; }
+function Tabs({ explanation, paper }) { const [tab, setTab] = useState('overview'); const tabs = [['overview', '概览'], ['method', '实现原理'], ['read', '阅读框架'], ['expand', '知识扩展']]; return <div className="tabs"><div className="tab-head">{tabs.map(([id, label]) => <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>{label}</button>)}</div>{tab === 'overview' && <div className="tab-body"><Block title="一、用大白话总结" text={explanation.oneLine}/><Block title="二、它解决什么问题" text={explanation.problem}/><Block title="三、普通人类比" text={explanation.metaphor}/></div>}{tab === 'method' && <div className="tab-body"><Block title="核心实现原理" text={explanation.principle}/><h4>论文架构拆解</h4><div className="flow">{explanation.architecture.map((x, i) => <React.Fragment key={x}><span>{x}</span>{i < explanation.architecture.length - 1 && <i>→</i>}</React.Fragment>)}</div><Block title="原始摘要" text={paper.summary}/></div>}{tab === 'read' && <div className="tab-body"><h4>阅读顺序</h4><div className="steps">{explanation.reading.map((x, i) => <div key={x}><b>{i + 1}</b><span>{x}</span></div>)}</div><h4>自媒体选题追问</h4><ul>{explanation.questions.map((q) => <li key={q}>{q}</li>)}</ul></div>}{tab === 'expand' && <div className="tab-body"><h4>知识扩展图谱</h4><div className="knowledge"><strong>{paper.title.split(':')[0].slice(0, 38)}</strong>{explanation.expansion.map((x) => <span key={x}>{x}</span>)}</div></div>}</div>; }
+function Block({ title, text }) { return <article className="block"><h4>{title}</h4><p>{text}</p></article>; }
 
 createRoot(document.getElementById('root')).render(<App />);

@@ -1,11 +1,11 @@
 {
-  "name": "idea-radar",
-  "version": "0.1.0",
+  "name": "ai-paper-radar",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "concurrently \"npm:server\" \"npm:client\"",
-    "client": "vite --host 0.0.0.0 --port 5173",
+    "client": "vite",
     "server": "node server/index.js",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0 --port 4173",
@@ -17,11 +17,11 @@
     "date-fns": "latest",
     "express": "latest",
     "fast-xml-parser": "latest",
-    "vite": "latest",
+    "lucide-react": "latest",
     "react": "latest",
     "react-dom": "latest",
-    "lucide-react": "latest"
+    "vite": "latest"
   },
   "devDependencies": {},
-  "description": "Startup idea radar for indie hackers"
+  "description": "AI paper radar for creators, tracking and explaining latest arXiv papers"
 }
