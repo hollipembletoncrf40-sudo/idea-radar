@@ -123,23 +123,10 @@ function App() {
         <section className="paper-list panel"><div className="panel-head"><div><h2>最新热门论文</h2><p>{loading ? '正在同步 public-apis 免费数据源' : `已获取 ${papers.length} 篇，${mode === 'demo' ? '当前为备用演示数据' : 'arXiv + OpenAlex + Crossref 多源排序'}`}</p></div>{loading && <Loader2 className="spin"/>}</div>{error && <div className="error">{error}</div>}{papers.map((paper) => <PaperCard key={paper.arxivId} paper={paper} selected={paper.arxivId === selected?.arxivId} onClick={() => setSelectedId(paper.arxivId)} />)}</section>
         <section className="detail panel">{selected && explanation ? <PaperDetail paper={selected} explanation={explanation}/> : <div className="empty">暂无论文</div>}</section>
         <aside className="right-rail"><ApiPanel sources={sourceStatus}/><SignalPanel signals={signals}/><div className="panel trend"><h3>今日趋势</h3>{trends.map(([key, score], idx) => <div className="trend-row" key={key}><b>{idx + 1}</b><span>{tagNames[key]}</span><em>热度 {(score * 10).toFixed(1)}</em><i/></div>)}</div><div className="panel recommend"><h3>为你推荐</h3>{recommended.map((p) => <button key={p.arxivId} onClick={() => setSelectedId(p.arxivId)}><strong>{p.title}</strong><span><Flame size={14}/>{p.hotScore} ｜ {cnDate(p.published)}</span></button>)}</div></aside>
-        <FooterSummary papers={papers} sources={sourceStatus} signals={signals}/>
       </div>
     </main>
   </div>;
 }
-
-function FooterSummary({ papers = [], sources = [], signals = [] }) {
-  const liveSources = sources.filter((s) => s.ok).length;
-  const citations = papers.reduce((sum, paper) => sum + Number(paper.citationCount || 0), 0);
-  return <section className="app-footer">
-    <div><h3>到底了，但信息流没有断。</h3><p>这里汇总当前筛选下的论文、免费 API 和外部代码/社区信号，方便你判断今天哪些方向值得继续深挖。</p></div>
-    <div className="footer-stat"><b>{papers.length}</b><span>候选论文</span></div>
-    <div className="footer-stat"><b>{liveSources}</b><span>可用免费 API</span></div>
-    <div className="footer-stat"><b>{signals.length}</b><span>代码/社区信号 · 引用 {citations}</span></div>
-  </section>;
-}
-
 function PaperCard({ paper, selected, onClick }) { return <button className={`paper-card ${selected ? 'selected' : ''}`} onClick={onClick}><div><h3>{paper.title}</h3><p>{paper.sourceLabel || 'API'} ｜ {paper.arxivId} ｜ {cnDate(paper.published)}{paper.citationCount ? ` ｜ ${paper.citationCount} citations` : ''}</p><div className="tags">{paper.tags.slice(0, 3).map((t) => <span key={t}>{tagNames[t] || t}</span>)}</div></div><aside><b><Flame size={14}/>{paper.hotScore}</b><span>{paper.difficulty}/5<br/>难度</span></aside></button>; }
 function ApiPanel({ sources = [] }) { return <div className="panel api-panel"><h3>免费 API 接入</h3>{sources.map((s) => <div className="api-row" key={s.id}><b className={s.ok ? 'ok' : 'bad'}>{s.ok ? '●' : '×'}</b><span>{s.label}</span><em>{s.count}</em><small>{s.auth}</small></div>)}</div>; }
 function SignalPanel({ signals = [] }) { return <div className="panel signal-panel"><h3>代码/社区信号</h3>{signals.slice(0, 6).map((s) => <a key={s.id} href={s.url} target="_blank" rel="noreferrer"><strong>{s.title}</strong><span>{s.source} · {s.meta}</span></a>)}</div>; }
