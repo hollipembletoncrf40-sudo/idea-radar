@@ -144,7 +144,64 @@ function PaperCard({ paper, selected, onClick }) { return <button className={`pa
 function ApiPanel({ sources = [] }) { return <div className="panel api-panel"><h3>免费 API 接入</h3>{sources.map((s) => <div className="api-row" key={s.id}><b className={s.ok ? 'ok' : 'bad'}>{s.ok ? '●' : '×'}</b><span>{s.label}</span><em>{s.count}</em><small>{s.auth}</small></div>)}</div>; }
 function SignalPanel({ signals = [] }) { return <div className="panel signal-panel"><h3>代码/社区信号</h3>{signals.slice(0, 6).map((s) => <a key={s.id} href={s.url} target="_blank" rel="noreferrer"><strong>{s.title}</strong><span>{s.source} · {s.meta}</span></a>)}</div>; }
 function Metric({ icon, label, value }) { return <div className="metric">{React.cloneElement(icon, { size: 18 })}<strong>{value}</strong><span>{label}</span></div>; }
-function PaperDetail({ paper, explanation }) { return <><div className="paper-title"><div className="tags">{paper.tags.slice(0, 3).map((t) => <span key={t}>{tagNames[t] || t}</span>)}</div><h2>{paper.title}</h2><p>{paper.sourceLabel || 'API'} ｜ {paper.arxivId} ｜ {cnDate(paper.published)} ｜ 作者：{paper.authors.slice(0, 3).join(', ') || 'Unknown'}{paper.venue ? ` ｜ ${paper.venue}` : ''}</p></div><div className="metrics"><Metric icon={<Flame/>} label="热度指数" value={paper.hotScore}/><Metric icon={<BookOpen/>} label="阅读难度" value={`${paper.difficulty}/5`}/><Metric icon={<Network/>} label="引用数" value={paper.citationCount || 0}/><a href={paper.pdf || paper.url} target="_blank" rel="noreferrer"><ExternalLink size={18}/>PDF/来源</a><a href={paper.url} target="_blank" rel="noreferrer"><ExternalLink size={18}/>{paper.sourceLabel || 'Source'}</a></div><Tabs explanation={explanation} paper={paper}/></>; }
+function PaperDetail({ paper, explanation }) { return <><div className="paper-title"><div className="tags">{paper.tags.slice(0, 3).map((t) => <span key={t}>{tagNames[t] || t}</span>)}</div><h2>{paper.title}</h2><p>{paper.sourceLabel || 'API'} ｜ {paper.arxivId} ｜ {cnDate(paper.published)} ｜ 作者：{paper.authors.slice(0, 3).join(', ') || 'Unknown'}{paper.venue ? ` ｜ ${paper.venue}` : ''}</p></div><div className="metrics"><Metric icon={<Flame/>} label="热度指数" value={paper.hotScore}/><Metric icon={<BookOpen/>} label="阅读难度" value={`${paper.difficulty}/5`}/><Metric icon={<Network/>} label="引用数" value={paper.citationCount || 0}/><a href={paper.pdf || paper.url} target="_blank" rel="noreferrer"><ExternalLink size={18}/>PDF/来源</a><a href={paper.url} target="_blank" rel="noreferrer"><ExternalLink size={18}/>{paper.sourceLabel || 'Source'}</a></div><FeynmanGuide explanation={explanation} paper={paper}/></>; }
+
+function FeynmanGuide({ explanation, paper }) {
+  const scenes = buildUseScenes(paper);
+  const terms = buildKeyTerms(paper);
+  return <div className="feynman-guide">
+    <section className="learning-hero">
+      <div><span>费曼学习法</span><h3>先把这篇论文讲给 12 岁的人听</h3><p>{explanation.oneLine}</p></div>
+      <strong>{paper.difficulty}/5<br/>理解难度</strong>
+    </section>
+    <div className="explain-grid">
+      <Block title="1. 它到底想解决什么" text={explanation.problem}/>
+      <Block title="2. 一句话实现原理" text={explanation.principle}/>
+      <Block title="3. 生活类比" text={explanation.metaphor}/>
+      <Block title="4. 为什么现在重要" text={whyNow(paper)}/>
+    </div>
+    <section className="deep-section"><h4>把论文拆成一张流程图</h4><p>读论文时不要先陷入公式，先看它的系统是怎么流动的：谁输入，谁处理，谁输出，最后怎么证明有效。</p><div className="flow big-flow">{explanation.architecture.map((x, i) => <React.Fragment key={x}><span>{x}</span>{i < explanation.architecture.length - 1 && <i>→</i>}</React.Fragment>)}</div></section>
+    <section className="deep-section"><h4>小白阅读顺序</h4><div className="steps expanded">{explanation.reading.map((x, i) => <div key={x}><b>{i + 1}</b><span>{x}</span></div>)}</div></section>
+    <section className="deep-section"><h4>先记住这些关键词</h4><div className="term-grid">{terms.map((item) => <div key={item.term}><strong>{item.term}</strong><p>{item.meaning}</p></div>)}</div></section>
+    <section className="deep-section"><h4>科技自媒体可以怎么讲</h4><div className="angle-list">{mediaAngles(paper).map((x, i) => <article key={x.title}><b>{i + 1}</b><div><strong>{x.title}</strong><p>{x.copy}</p></div></article>)}</div></section>
+    <section className="deep-section"><h4>适合联想到哪些真实场景</h4><div className="scene-grid">{scenes.map((x) => <span key={x}>{x}</span>)}</div></section>
+    <section className="deep-section"><h4>知识扩展路线</h4><div className="knowledge expanded-knowledge"><strong>{paper.title.split(':')[0].slice(0, 38)}</strong>{explanation.expansion.map((x) => <span key={x}>{x}</span>)}</div></section>
+    <section className="deep-section"><h4>读完之后做什么</h4><ul className="action-list"><li>把摘要改写成 100 字中文，不许用论文术语堆砌。</li><li>画一张“输入 → 方法 → 输出 → 评测”的四格图。</li><li>找一个产品案例：这篇论文如果落地，会改变哪个工作流？</li><li>写一个选题标题：普通人为什么应该关心这篇论文？</li></ul></section>
+  </div>;
+}
+function whyNow(paper) {
+  const text = `${paper.title} ${paper.summary}`.toLowerCase();
+  if (text.includes('agent') || text.includes('tool')) return '因为 AI 正从聊天机器人变成能做事的系统，谁能让它更稳定地规划、调用工具、复盘，谁就更接近真正的 AI 员工。';
+  if (text.includes('inference') || text.includes('efficient') || text.includes('quantization')) return '因为大模型越来越强，但成本、速度和部署难度正在变成真正瓶颈。能降成本的技术，往往更容易产业化。';
+  if (text.includes('multimodal') || text.includes('vision') || text.includes('video')) return '因为下一代 AI 不只读文字，还要看图、看视频、听声音。多模态能力决定 AI 能不能进入真实世界。';
+  if (text.includes('safety') || text.includes('attack') || text.includes('privacy')) return '因为模型越强，出错、被攻击、泄露隐私的代价越高。安全论文决定 AI 能不能被大规模信任。';
+  return '因为 AI 领域已经从“谁参数更大”进入“谁更可靠、更便宜、更能落地”的阶段。';
+}
+function buildKeyTerms(paper) {
+  const tags = paper.tags || [];
+  const base = [{ term: 'Benchmark', meaning: '用一套题或任务测试方法到底有没有变好。' }, { term: 'Ablation', meaning: '把某个模块拿掉，看性能掉不掉，用来证明这个模块是否真的有用。' }];
+  if (tags.includes('agent')) return [{ term: 'Agent', meaning: '不是只回答问题，而是能规划、调用工具、根据结果继续行动的 AI 系统。' }, { term: 'Tool Use', meaning: '让模型使用搜索、代码、数据库、浏览器等外部工具。' }, { term: 'Memory', meaning: '让系统记住之前发生过什么，避免每次都从零开始。' }, ...base];
+  if (tags.includes('infra')) return [{ term: 'Inference', meaning: '模型真正被用户调用并生成答案的过程。' }, { term: 'Quantization', meaning: '把模型数字精度降低，让它更省显存、更快。' }, { term: 'KV Cache', meaning: '缓存上下文计算结果，减少重复计算。' }, ...base];
+  if (tags.includes('multimodal')) return [{ term: 'VLM', meaning: '能同时理解图像和语言的模型。' }, { term: 'Alignment', meaning: '把图片、文字、视频等不同信息对齐到同一个语义空间。' }, { term: 'Encoder', meaning: '把原始图片或文字压缩成模型能理解的向量表示。' }, ...base];
+  return [{ term: 'Transformer', meaning: '当前大模型最核心的网络结构，擅长处理序列和上下文关系。' }, { term: 'Fine-tuning', meaning: '在已有模型上继续训练，让它更适合某类任务。' }, { term: 'Evaluation', meaning: '用实验判断模型是不是真的更好，而不是只看作者怎么说。' }, ...base];
+}
+function buildUseScenes(paper) {
+  const tags = paper.tags || [];
+  if (tags.includes('agent')) return ['AI 自动写代码', 'AI 浏览器操作', '企业流程自动化', '科研助理', '客服/运营自动处理任务', '多 Agent 协作'];
+  if (tags.includes('infra')) return ['本地部署大模型', '企业降本', '移动端 AI', '推理加速', '私有化部署', 'API 成本优化'];
+  if (tags.includes('security')) return ['模型越狱防护', '隐私保护', '企业安全审计', '红队测试', '内容风控', 'AI 合规'];
+  if (tags.includes('multimodal')) return ['视频理解', 'AI 搜图', '医学影像', '自动剪辑', '机器人视觉', '电商商品理解'];
+  return ['AI 产品功能升级', '研究趋势判断', '内容选题', '创业方向验证', '技术学习路线', '行业报告素材'];
+}
+function mediaAngles(paper) {
+  return [
+    { title: '普通人标题', copy: `这篇论文可以讲成：AI 又向“更像真实助手”迈了一步，而不是只会聊天。` },
+    { title: '创业者角度', copy: '它提示一个机会：底层能力变化后，上层产品可以重新做一遍，尤其是高频、重复、有明确反馈的工作流。' },
+    { title: '风险角度', copy: '不要只看论文说提升了多少，还要看数据集是否真实、实验是否足够强、有没有代码和复现。' },
+    { title: '延展选题', copy: `可以继续追踪 ${paper.tags.map((t) => tagNames[t] || t).join('、') || 'AI'} 方向最近 30 天的相邻论文。` },
+  ];
+}
+
 function Tabs({ explanation, paper }) { const [tab, setTab] = useState('overview'); const tabs = [['overview', '概览'], ['method', '实现原理'], ['read', '阅读框架'], ['expand', '知识扩展']]; return <div className="tabs"><div className="tab-head">{tabs.map(([id, label]) => <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>{label}</button>)}</div>{tab === 'overview' && <div className="tab-body"><Block title="一、用大白话总结" text={explanation.oneLine}/><Block title="二、它解决什么问题" text={explanation.problem}/><Block title="三、普通人类比" text={explanation.metaphor}/></div>}{tab === 'method' && <div className="tab-body"><Block title="核心实现原理" text={explanation.principle}/><h4>论文架构拆解</h4><div className="flow">{explanation.architecture.map((x, i) => <React.Fragment key={x}><span>{x}</span>{i < explanation.architecture.length - 1 && <i>→</i>}</React.Fragment>)}</div><Block title="原始摘要" text={paper.summary}/></div>}{tab === 'read' && <div className="tab-body"><h4>阅读顺序</h4><div className="steps">{explanation.reading.map((x, i) => <div key={x}><b>{i + 1}</b><span>{x}</span></div>)}</div><h4>自媒体选题追问</h4><ul>{explanation.questions.map((q) => <li key={q}>{q}</li>)}</ul></div>}{tab === 'expand' && <div className="tab-body"><h4>知识扩展图谱</h4><div className="knowledge"><strong>{paper.title.split(':')[0].slice(0, 38)}</strong>{explanation.expansion.map((x) => <span key={x}>{x}</span>)}</div></div>}</div>; }
 function Block({ title, text }) { return <article className="block"><h4>{title}</h4><p>{text}</p></article>; }
 
